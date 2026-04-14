@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+.vscode/
+.claude/
+.specstory/
+*.json
+*.md
+!README.md
+!CLAUDE.md
+weibo_cookie.txt
