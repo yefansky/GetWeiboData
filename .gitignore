@@ -4,7 +4,5 @@ __pycache__/
 .claude/
 .specstory/
 *.json
-*.md
-!README.md
-!CLAUDE.md
 weibo_cookie.txt
+docker/data/

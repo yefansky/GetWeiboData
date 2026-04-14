@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>get-weibo-cookie</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; max-width: 980px; }
+    .card { border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    button { padding: 8px 14px; cursor: pointer; }
+    .qr-wrap { display: flex; gap: 16px; align-items: flex-start; }
+    .qr-image { width: 180px; height: 180px; border: 1px solid #ddd; object-fit: contain; }
+    .muted { color: #666; font-size: 13px; }
+    pre { background: #f6f8fa; padding: 12px; border-radius: 6px; overflow: auto; max-height: 320px; }
+    .btn-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <h2>get-weibo-cookie</h2>
+
+  <div class="card">
+    <div class="qr-wrap">
+      <img id="qrImage" class="qr-image" alt="微博扫码二维码" />
+      <div>
+        <p>页面加载后会自动生成二维码，请直接在当前页面扫码登录。</p>
+        <div class="btn-row">
+          <button id="newQrBtn">刷新二维码</button>
+        </div>
+        <p class="muted">扫码并在手机确认后，后台会自动解析并保存 Cookie 到 `weibo_cookie.txt`。</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>状态</h3>
+    <div id="statusText">未开始</div>
+    <div class="muted" id="updatedAt"></div>
+  </div>
+
+  <div class="card">
+    <h3>Cookie（Header 格式）</h3>
+    <pre id="cookieText"></pre>
+    <div class="btn-row">
+      <button id="copyCookieBtn">一键复制 Cookie</button>
+      <span class="muted" id="cookiePath"></span>
+    </div>
+  </div>
+
+  <script>
+    const statusText = document.getElementById("statusText");
+    const updatedAt = document.getElementById("updatedAt");
+    const cookieText = document.getElementById("cookieText");
+    const qrImage = document.getElementById("qrImage");
+    const cookiePath = document.getElementById("cookiePath");
+
+    let pollTimer = null;
+    let isChecking = false;
+    let loginCompleted = false;
+
+    function stopPolling() {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    async function refreshStatus() {
+      const resp = await fetch("/api/status");
+      const data = await resp.json();
+      statusText.textContent = data.message || "无";
+      updatedAt.textContent = data.updated_at ? `更新时间：${data.updated_at}` : "";
+      cookieText.textContent = data.cookie_text || "";
+      cookiePath.textContent = data.cookie_saved_path ? `保存路径：${data.cookie_saved_path}` : "";
+      if (data.qr_image_url) {
+        qrImage.src = data.qr_image_url;
+      }
+    }
+
+    async function createNewQrAndPoll() {
+      loginCompleted = false;
+      const resp = await fetch("/api/qrcode/new", { method: "POST" });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        statusText.textContent = data.message || "二维码生成失败";
+        return;
+      }
+      qrImage.src = data.qr_image_url;
+      await refreshStatus();
+      stopPolling();
+      pollTimer = setInterval(pollCheck, 1500);
+    }
+
+    async function pollCheck() {
+      if (isChecking || loginCompleted) return;
+      isChecking = true;
+      try {
+        const resp = await fetch("/api/qrcode/check");
+        const data = await resp.json();
+        await refreshStatus();
+        if (data.status === "ok") {
+          loginCompleted = true;
+          stopPolling();
+          return;
+        }
+        if (data.status === "expired") {
+          await createNewQrAndPoll();
+          return;
+        }
+        if (!resp.ok || data.status === "error") {
+          stopPolling();
+        }
+      } catch (err) {
+        statusText.textContent = `轮询异常：${err.message}`;
+        stopPolling();
+      } finally {
+        isChecking = false;
+      }
+    }
+
+    document.getElementById("newQrBtn").addEventListener("click", createNewQrAndPoll);
+
+    document.getElementById("copyCookieBtn").addEventListener("click", async () => {
+      const text = cookieText.textContent.trim();
+      if (!text) {
+        statusText.textContent = "当前没有可复制的 Cookie。";
+        return;
+      }
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const textarea = document.createElement("textarea");
+          textarea.value = text;
+          textarea.setAttribute("readonly", "");
+          textarea.style.position = "fixed";
+          textarea.style.opacity = "0";
+          document.body.appendChild(textarea);
+          textarea.focus();
+          textarea.select();
+          const ok = document.execCommand("copy");
+          document.body.removeChild(textarea);
+          if (!ok) {
+            throw new Error("浏览器不支持自动复制，请手动复制。");
+          }
+        }
+        statusText.textContent = "Cookie 已复制到剪贴板。";
+      } catch (err) {
+        statusText.textContent = `复制失败：${err.message}`;
+      }
+    });
+
+    refreshStatus();
+    createNewQrAndPoll();
+  </script>
+</body>
+</html>
