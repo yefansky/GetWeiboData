@@ -1,9 +1,0 @@
-.git
-.venv
-__pycache__
-*.pyc
-*.pyo
-*.pyd
-*.log
-weibo_cookie.txt
-.specstory
